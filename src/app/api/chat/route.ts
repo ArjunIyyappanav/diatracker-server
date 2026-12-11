@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { resolveLlmConfig } from "@/lib/llm-config";
+import { callLlm, resolveLlmConfig } from "@/lib/llm-config";
 
 export const dynamic = "force-dynamic";
 
@@ -66,30 +66,12 @@ ${context.recommendations}
         content: m.content,
       }));
 
-    const res = await fetch(`${llm.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${llm.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: llm.model,
-        messages: [
-          { role: "system", content: combinedSystemPrompt },
-          ...chatMessages,
-        ],
-        temperature: 0.6,
-        max_tokens: 1536,
-      }),
+    const reply = await callLlm({
+      systemPrompt: combinedSystemPrompt,
+      messages: chatMessages,
+      temperature: 0.6,
+      maxTokens: 1024,
     });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      throw new Error(`Local LLM connection error (${res.status}): ${errText}`);
-    }
-
-    const data = await res.json();
-    const reply = data.choices[0]?.message?.content || "I'm sorry, I couldn't generate a response. Please try again.";
 
     return NextResponse.json({ reply });
   } catch (error: any) {
