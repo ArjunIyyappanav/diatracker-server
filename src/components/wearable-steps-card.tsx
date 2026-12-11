@@ -55,6 +55,7 @@ export function WearableStepsCard({
   const [linkDraftMember, setLinkDraftMember] = useState<string>('');
   const [customMemberName, setCustomMemberName] = useState<string>('');
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [migrationRequired, setMigrationRequired] = useState<boolean>(false);
 
   const selectedPatient = patientsList.find((p) => p.key === selectedPatientKey);
@@ -77,20 +78,22 @@ export function WearableStepsCard({
 
         const qs = params.toString();
         const res = await fetch(`/api/health/steps${qs ? `?${qs}` : ''}`);
-        if (!res.ok) return;
-
         const data: WearableStepsApiResponse = await res.json();
-        if (data.success) {
-          setMigrationRequired(Boolean(data.migrationRequired));
-          setDevices(data.devices || []);
-          setStats(data.stats || null);
-
-          if (!selectedDeviceId && data.devices && data.devices.length > 0) {
-            setSelectedDeviceId(data.devices[0].deviceId);
-          }
+        if (!res.ok || !data.success) {
+          setLoadError(data.error || `Failed to load wearable steps (HTTP ${res.status}).`);
+          return;
         }
-      } catch (err) {
+        setLoadError(null);
+        setMigrationRequired(Boolean(data.migrationRequired));
+        setDevices(data.devices || []);
+        setStats(data.stats || null);
+
+        if (!selectedDeviceId && data.devices && data.devices.length > 0) {
+          setSelectedDeviceId(data.devices[0].deviceId);
+        }
+      } catch (err: any) {
         console.error('Failed to load wearable steps:', err);
+        setLoadError(err?.message || 'Could not reach wearable steps API.');
       } finally {
         setIsLoading(false);
         setIsRefreshing(false);
@@ -155,6 +158,21 @@ export function WearableStepsCard({
 
   if (migrationRequired) {
     return null;
+  }
+
+  if (loadError) {
+    return (
+      <Card className="border-red-200 bg-red-50/70 dark:bg-red-950/20">
+        <CardContent className="p-5 flex items-center justify-between gap-4">
+          <p className="text-xs md:text-sm text-red-700 dark:text-red-300">
+            Wearable steps error: {loadError}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => fetchSteps(true)}>
+            Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
   }
 
   // Case 1: No wearable has ever synced to this account

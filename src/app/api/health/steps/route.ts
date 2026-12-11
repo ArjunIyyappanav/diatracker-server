@@ -78,8 +78,8 @@ export async function GET(request: NextRequest) {
        LEFT JOIN daily_health_summaries d
          ON d.user_id = w.user_id AND d.device_id = w.device_id
        WHERE w.user_id = $1
-       GROUP BY w.user_id, w.device_id, w.device_label, w.member_key, w.member_name
-       ORDER BY last_synced_at DESC NULLS LAST, w.created_at DESC`,
+       GROUP BY w.user_id, w.device_id, w.device_label, w.member_key, w.member_name, w.created_at
+       ORDER BY MAX(d.synced_at) DESC NULLS LAST, w.created_at DESC`,
       [userId]
     );
 
