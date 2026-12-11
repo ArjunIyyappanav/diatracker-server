@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   appName: 'DiaTracker Insights',
   webDir: 'out',
   server: {
-    url: 'https://diatracker-insights.vercel.app',
+    url: 'https://diatracker-server.vercel.app',
     cleartext: true,
   },
   android: {

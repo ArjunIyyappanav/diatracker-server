@@ -4,9 +4,13 @@ const { Pool } = require('pg');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 async function main() {
-  const databaseUrl = process.env.DATABASE_URL;
+  const databaseUrl =
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.POSTGRES_URL_NON_POOLING;
   if (!databaseUrl) {
-    console.error('Error: DATABASE_URL is not set in .env or environment variables.');
+    console.error('Error: DATABASE_URL (or POSTGRES_URL) is not set in .env or environment variables.');
     process.exit(1);
   }
 

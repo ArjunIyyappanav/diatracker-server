@@ -1,5 +1,6 @@
 import { ClinicalFindings, type PatientProfile, type InertiaFactors } from "./decision-tree";
 import { QuestionnaireData } from "./schema";
+import { resolveLlmConfig } from "./llm-config";
 
 const SYSTEM_PROMPT = `You are a clinical report writer for a diabetes management application. You will receive:
 1. Patient profile (age, gender, occupation, education, BMI, etc.)
@@ -55,38 +56,59 @@ export async function generateReport(
   profile: PatientProfile,
   factors: InertiaFactors,
   data: QuestionnaireData
-): Promise<{ summary: string; recommendations: string; generatedBy: 'llm' | 'error' }> {
-  try {
-    const llmUrl = process.env.LLM_BASE_URL || process.env.GROQ_BASE_URL || "http://localhost:11434/v1";
-    const modelName = process.env.LLM_MODEL || process.env.GROQ_MODEL || "qwen2.5:14b";
-    const apiKey = process.env.LLM_API_KEY || process.env.GROQ_API_KEY || "ollama";
+): Promise<{ summary: string; recommendations: string; generatedBy: 'llm' | 'rule-based' }> {
+  const buildRuleBasedReport = () => {
+    const allPairs = [
+      ...findings.barrierSolutions.patient,
+      ...findings.barrierSolutions.provider,
+      ...findings.barrierSolutions.healthcare,
+    ];
 
-    const res = await fetch(`${llmUrl.replace(/\/$/, "")}/chat/completions`, {
+    const recs = allPairs.length > 0
+      ? allPairs.map(p => `• ${p.solution}`).join('\n\n')
+      : `• ${profile.name}, you are managing your diabetes well. Continue following your current routine and attend regular check-ups with your doctor.`;
+
+    return {
+      summary: '',
+      recommendations: allPairs.length > 0
+        ? `• ${profile.name}, based on your assessment, here are your personalized diabetes management recommendations:\n\n${recs}`
+        : recs,
+      generatedBy: 'rule-based' as const,
+    };
+  };
+
+  const llm = resolveLlmConfig();
+  if (!llm.isConfigured) {
+    return buildRuleBasedReport();
+  }
+
+  try {
+    const res = await fetch(`${llm.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey}`,
+        "Authorization": `Bearer ${llm.apiKey}`,
       },
       body: JSON.stringify({
-        model: modelName,
+        model: llm.model,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: buildUserMessage(findings) },
         ],
         temperature: 0.6,
-        max_tokens: 1500,
+        max_tokens: 4096,
       }),
     });
 
     if (!res.ok) {
       const errText = await res.text();
-      throw new Error(`Local LLM connection error (${res.status}): ${errText}`);
+      throw new Error(`LLM connection error (${res.status}): ${errText}`);
     }
 
     const resData = await res.json();
     const content = resData.choices[0]?.message?.content;
     if (!content) {
-      throw new Error('Empty response from local LLM');
+      throw new Error('Empty response from LLM');
     }
 
     const report = parseReportResponse(content);
@@ -124,23 +146,7 @@ export async function generateReport(
       generatedBy: 'llm' as const,
     };
   } catch (error) {
-    console.error('Local LLM report generation failed:', (error as Error).message);
-
-    // Fallback: use the raw solutions directly when LLM is unavailable
-    const allPairs = [
-      ...findings.barrierSolutions.patient,
-      ...findings.barrierSolutions.provider,
-      ...findings.barrierSolutions.healthcare,
-    ];
-
-    const fallbackRecs = allPairs.length > 0
-      ? allPairs.map(p => `• ${p.solution}`).join('\n\n')
-      : `• ${profile.name}, you are managing your diabetes well. Continue following your current routine and attend regular check-ups with your doctor.`;
-
-    return {
-      summary: '',
-      recommendations: `• ${profile.name}, we were unable to fully personalize your report due to a temporary issue, but here are your recommendations based on our assessment:\n\n${fallbackRecs}`,
-      generatedBy: 'error',
-    };
+    console.error('LLM report generation failed, using clinical decision tree:', (error as Error).message);
+    return buildRuleBasedReport();
   }
 }

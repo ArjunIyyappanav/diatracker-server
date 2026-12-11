@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { resolveLlmConfig } from "@/lib/llm-config";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +24,13 @@ export async function POST(req: NextRequest) {
   try {
     const { messages, context } = await req.json();
 
-    const llmUrl = process.env.LLM_BASE_URL || process.env.GROQ_BASE_URL || "http://localhost:11434/v1";
-    const modelName = process.env.LLM_MODEL || process.env.GROQ_MODEL || "qwen2.5:14b";
-    const apiKey = process.env.LLM_API_KEY || process.env.GROQ_API_KEY || "ollama";
+    const llm = resolveLlmConfig();
+    if (!llm.isConfigured) {
+      return NextResponse.json(
+        { error: "AI chat is not configured on this server yet. Add GROQ_API_KEY or GEMINI_API_KEY in Vercel Environment Variables." },
+        { status: 503 }
+      );
+    }
 
     const contextMessage = `
 Here is the patient's data and report:
@@ -61,20 +66,20 @@ ${context.recommendations}
         content: m.content,
       }));
 
-    const res = await fetch(`${llmUrl.replace(/\/$/, "")}/chat/completions`, {
+    const res = await fetch(`${llm.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Authorization": `Bearer ${apiKey}`,
+        "Authorization": `Bearer ${llm.apiKey}`,
       },
       body: JSON.stringify({
-        model: modelName,
+        model: llm.model,
         messages: [
           { role: "system", content: combinedSystemPrompt },
           ...chatMessages,
         ],
         temperature: 0.6,
-        max_tokens: 512,
+        max_tokens: 1536,
       }),
     });
 
