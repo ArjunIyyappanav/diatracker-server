@@ -7,6 +7,7 @@ import { ResultsDisplay } from '@/components/results-display';
 import { Loader2, ArrowLeft, Activity, Heart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
+import { calculateInertiaScores } from '@/lib/decision-tree';
 import type { WearableStepStats, WearableStepsApiResponse } from '@/lib/wearable-types';
 
 interface Report {
@@ -160,6 +161,7 @@ export default function ReportViewPage() {
   }
 
   // Build the results object that ResultsDisplay expects
+  const scores = calculateInertiaScores(report.inertiaFactors);
   const resultsForDisplay = {
     summary: report.report.summary,
     recommendations: report.report.recommendations,
@@ -167,6 +169,7 @@ export default function ReportViewPage() {
     visualData: {
       bmi: report.bmi,
       bmiCategory: report.bmiCategory,
+      scores,
       patientName: report.formData.q1a_name || 'Patient',
       age: parseInt(report.formData.q1b_age) || 0,
       diabetesDuration: report.formData.q2b_duration || '',

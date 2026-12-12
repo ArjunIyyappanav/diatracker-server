@@ -34,6 +34,13 @@ export interface InertiaFactors {
   healthcareRelated: string[];
 }
 
+export interface InertiaScores {
+  paRTI: number;
+  proTI: number;
+  hcTI: number;
+  total: number;
+}
+
 /** A barrier identified from questionnaire data, paired with a recommended solution. */
 export interface BarrierSolution {
   barrier: string;
@@ -346,4 +353,86 @@ function identifyStrengths(data: QuestionnaireData): string[] {
   if (data.q6_6 === 'Yes') strengths.push('Can afford medications without financial constraints.');
 
   return strengths;
+}
+
+// ============================================================================
+// WEIGHTED THERAPEUTIC INERTIA SCORING (imported from ICMR_project)
+// ============================================================================
+
+const CLINICAL_WEIGHTS: Record<string, number> = {
+  // PATIENT-RELATED FACTORS (PaRTI)
+  irregular_diabetes_medication: 3,
+  irregular_insulin: 3,
+  no_blood_sugar_monitoring: 3,
+  last_test_over_1_year: 3,
+  poor_dietary_adherence: 2,
+  no_physical_activity: 2,
+  irregular_other_medications: 2,
+  last_test_6_to_12_months: 2,
+  no_self_monitoring: 2,
+  partial_dietary_adherence: 1,
+  limited_physical_activity: 1,
+  last_test_3_to_6_months: 1,
+
+  // PROVIDER-RELATED FACTORS (ProTI)
+  no_treatment_intensification_discussion: 3,
+  no_medication_adjustment_despite_high_sugar: 3,
+  no_hypoglycemia_discussion: 3,
+  inadequate_patient_education: 2,
+  infrequent_follow_ups: 2,
+  no_complication_screening: 2,
+  no_lifestyle_counseling: 2,
+  limited_communication: 1,
+  no_goal_setting: 1,
+
+  // HEALTHCARE SYSTEM FACTORS (HcTI)
+  cannot_afford_medications: 3,
+  no_access_to_healthcare: 3,
+  medication_cost_barrier: 2,
+  limited_facility_access: 2,
+  no_specialist_available: 2,
+  distance_to_facility: 1,
+  limited_pharmacy_access: 1,
+};
+
+function calculateWeightedScore(factors: string[]): number {
+  return (factors || []).reduce((sum, factor) => {
+    const normalizedFactor = factor
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_|_$/g, '');
+    const weight = CLINICAL_WEIGHTS[normalizedFactor] ?? 1;
+    return sum + weight;
+  }, 0);
+}
+
+/**
+ * Calculate weighted therapeutic inertia scores (PaRTI, ProTI, HcTI, Total)
+ * from identified inertia factors.
+ */
+export function calculateInertiaScores(factors: InertiaFactors): InertiaScores {
+  const paRTI = calculateWeightedScore(factors?.patientRelated || []);
+  const proTI = calculateWeightedScore(factors?.providerRelated || []);
+  const hcTI = calculateWeightedScore(factors?.healthcareRelated || []);
+  const total = paRTI + proTI + hcTI;
+  return { paRTI, proTI, hcTI, total };
+}
+
+export function interpretScore(score: number, type: 'total' | 'individual'): {
+  level: string;
+  description: string;
+} {
+  if (type === 'total') {
+    if (score === 0) return { level: 'Excellent', description: 'No therapeutic inertia detected' };
+    if (score <= 5) return { level: 'Minimal', description: 'Few barriers to optimal diabetes control' };
+    if (score <= 12) return { level: 'Moderate', description: 'Several barriers present requiring systematic intervention' };
+    if (score <= 20) return { level: 'Significant', description: 'Multiple barriers present requiring comprehensive intervention' };
+    return { level: 'Critical', description: 'Severe inertia requiring immediate comprehensive intervention' };
+  } else {
+    if (score === 0) return { level: 'None', description: 'No issues in this category' };
+    if (score <= 3) return { level: 'Low', description: 'Minor issues present' };
+    if (score <= 6) return { level: 'Moderate', description: 'Notable concerns requiring attention' };
+    if (score <= 10) return { level: 'High', description: 'Significant issues requiring priority intervention' };
+    return { level: 'Critical', description: 'Severe issues requiring urgent action' };
+  }
 }

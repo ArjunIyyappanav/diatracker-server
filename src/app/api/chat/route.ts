@@ -50,6 +50,12 @@ Here is the patient's data and report:
 - Physical Activity: ${context.physicalActivity}
 - Last Blood Test: ${context.lastBloodTest}
 
+**Assessment Scores:**
+- Patient-Related Therapeutic Inertia (PaRTI): ${context.scores?.paRTI ?? "N/A"}/15
+- Provider-Related Therapeutic Inertia (ProTI): ${context.scores?.proTI ?? "N/A"}/15
+- Healthcare System Inertia (HcTI): ${context.scores?.hcTI ?? "N/A"}/10
+- Total Score: ${context.scores?.total ?? "N/A"}/30
+
 **Generated Summary Report:**
 ${context.summary}
 

@@ -2,7 +2,7 @@
 
 import { z } from "zod";
 import { questionnaireSchema } from "@/lib/schema";
-import { generateClinicalFindings } from "@/lib/decision-tree";
+import { generateClinicalFindings, calculateInertiaScores } from "@/lib/decision-tree";
 import { generateReport } from "@/lib/report-generator";
 import { encryptSensitiveFields, encryptReport, generatePatientId } from "@/lib/encryption";
 import { query } from "@/lib/db";
@@ -176,6 +176,8 @@ export async function submitQuestionnaire(values: unknown) {
 
     console.log('✅ Questionnaire response saved to PostgreSQL (encrypted)');
 
+    const scores = calculateInertiaScores(factors);
+
     return {
       success: true,
       results: {
@@ -185,6 +187,12 @@ export async function submitQuestionnaire(values: unknown) {
         visualData: {
           bmi: Math.round(bmi * 10) / 10,
           bmiCategory,
+          scores: {
+            paRTI: scores.paRTI,
+            proTI: scores.proTI,
+            hcTI: scores.hcTI,
+            total: scores.total,
+          },
           patientName: data.q1a_name,
           age: data.q1b_age,
           diabetesDuration: data.q2b_duration,

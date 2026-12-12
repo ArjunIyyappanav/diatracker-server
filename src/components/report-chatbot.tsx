@@ -26,6 +26,12 @@ interface ChatContext {
   followsDiet: string;
   physicalActivity: string;
   lastBloodTest: string;
+  scores?: {
+    paRTI: number;
+    proTI: number;
+    hcTI: number;
+    total: number;
+  };
   summary: string;
   recommendations: string;
 }
@@ -35,11 +41,11 @@ interface ReportChatbotProps {
 }
 
 const SUGGESTED_QUESTIONS = [
+  "What does my overall score mean?",
   "What should I focus on first?",
   "Can you explain my BMI result?",
   "Why are these recommendations given to me?",
   "How can I improve my diabetes management?",
-  "What lifestyle changes will help me most?",
 ];
 
 export function ReportChatbot({ context }: ReportChatbotProps) {

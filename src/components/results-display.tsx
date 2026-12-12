@@ -4,6 +4,7 @@
 import { Download, RefreshCw, User, Stethoscope, Building2, Lightbulb, AlertCircle, CheckCircle2, ArrowRight, Volume2, Square, X, ZoomIn, Footprints, TrendingUp, CalendarDays, Activity } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { QuestionnaireData } from "@/lib/schema";
+import { calculateInertiaScores, type InertiaScores } from "@/lib/decision-tree";
 import type { WearableStepStats, WearableStepsApiResponse } from "@/lib/wearable-types";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "./ui/card";
 import jsPDF from 'jspdf';
@@ -14,6 +15,7 @@ import { Capacitor } from "@capacitor/core";
 interface VisualData {
   bmi: number;
   bmiCategory: string;
+  scores?: InertiaScores;
   patientName: string;
   age: number;
   diabetesDuration: string;
@@ -257,9 +259,95 @@ function BMIScale({ bmi, bmiCategory }: { bmi: number; bmiCategory: string }) {
   );
 }
 
+// Score Gauge Component (imported from ICMR_project)
+function ScoreGauge({ score, maxScore, label }: { score: number; maxScore: number; label: string }) {
+  const percentage = Math.min((score / maxScore) * 100, 100);
+
+  const getColor = () => {
+    if (percentage <= 25) return { bar: 'bg-green-500', text: 'text-green-600', level: 'Low' };
+    if (percentage <= 50) return { bar: 'bg-yellow-500', text: 'text-yellow-600', level: 'Moderate' };
+    if (percentage <= 75) return { bar: 'bg-orange-500', text: 'text-orange-600', level: 'High' };
+    return { bar: 'bg-red-500', text: 'text-red-600', level: 'Critical' };
+  };
+
+  const colors = getColor();
+
+  return (
+    <div className="space-y-2">
+      <div className="flex justify-between items-center">
+        <span className="text-sm font-medium">{label}</span>
+        <span className={`text-sm font-bold ${colors.text}`}>{score} / {maxScore} ({colors.level})</span>
+      </div>
+      <div className="h-3 bg-gray-100 dark:bg-muted rounded-full overflow-hidden">
+        <div
+          className={`h-full ${colors.bar} rounded-full transition-all duration-500`}
+          style={{ width: `${Math.max(percentage, score > 0 ? 4 : 0)}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+// Overall Risk Meter SVG Component (imported from ICMR_project)
+function RiskMeter({ totalScore }: { totalScore: number }) {
+  const maxTotal = 30;
+  const needleAngle = 180 + Math.min((totalScore / maxTotal) * 180, 180);
+
+  const getSeverity = () => {
+    if (totalScore <= 5) return { label: 'Minimal', color: 'text-green-600' };
+    if (totalScore <= 12) return { label: 'Moderate', color: 'text-yellow-600' };
+    if (totalScore <= 20) return { label: 'Significant', color: 'text-orange-600' };
+    return { label: 'Critical', color: 'text-red-600' };
+  };
+
+  const severity = getSeverity();
+
+  const describeArc = (cx: number, cy: number, r: number, startAngle: number, endAngle: number) => {
+    const start = {
+      x: cx + r * Math.cos((Math.PI * startAngle) / 180),
+      y: cy + r * Math.sin((Math.PI * startAngle) / 180),
+    };
+    const end = {
+      x: cx + r * Math.cos((Math.PI * endAngle) / 180),
+      y: cy + r * Math.sin((Math.PI * endAngle) / 180),
+    };
+    const largeArcFlag = endAngle - startAngle <= 180 ? 0 : 1;
+    return `M ${start.x} ${start.y} A ${r} ${r} 0 ${largeArcFlag} 1 ${end.x} ${end.y}`;
+  };
+
+  const cx = 100, cy = 90, r = 70;
+
+  return (
+    <div className="flex flex-col items-center space-y-2">
+      <h4 className="font-semibold text-sm">Overall Assessment</h4>
+      <svg width="200" height="120" viewBox="0 0 200 120">
+        <path d={describeArc(cx, cy, r, 180, 210)} fill="none" stroke="#22c55e" strokeWidth="14" strokeLinecap="round" />
+        <path d={describeArc(cx, cy, r, 210, 252)} fill="none" stroke="#eab308" strokeWidth="14" />
+        <path d={describeArc(cx, cy, r, 252, 312)} fill="none" stroke="#f97316" strokeWidth="14" />
+        <path d={describeArc(cx, cy, r, 312, 360)} fill="none" stroke="#ef4444" strokeWidth="14" strokeLinecap="round" />
+        <line
+          x1={cx}
+          y1={cy}
+          x2={cx + 55 * Math.cos((Math.PI * needleAngle) / 180)}
+          y2={cy + 55 * Math.sin((Math.PI * needleAngle) / 180)}
+          stroke="#1f2937"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        />
+        <circle cx={cx} cy={cy} r="5" fill="#1f2937" />
+      </svg>
+      <div className={`text-lg font-bold ${severity.color}`}>{severity.label}</div>
+      <div className="text-xs text-muted-foreground">Total Score: {totalScore} / 30</div>
+    </div>
+  );
+}
+
 export function ResultsDisplay({ results, formData, wearableSteps, showStartOver = true }: ResultsDisplayProps) {
   const visualsRef = useRef<HTMLDivElement>(null);
   const visualData = results.visualData;
+  const computedScores: InertiaScores | undefined =
+    visualData?.scores ??
+    (results.inertiaFactors ? calculateInertiaScores(results.inertiaFactors) : undefined);
   const [activeImage, setActiveImage] = useState<{ src: string; alt: string } | null>(null);
   const [resolvedSteps, setResolvedSteps] = useState<WearableStepStats | null>(
     wearableSteps ?? null
@@ -551,6 +639,94 @@ export function ResultsDisplay({ results, formData, wearableSteps, showStartOver
         pdf.text('Obese', margin + barWidth * 0.72, yPosition);
         pdf.setTextColor(0, 0, 0);
         yPosition += 10;
+
+        // ─── Assessment Scores (imported from ICMR_project) ───
+        if (computedScores) {
+          checkPageBreak(58);
+          pdf.setFontSize(12);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setTextColor(37, 99, 235);
+          pdf.text('ASSESSMENT SCORES', margin, yPosition);
+          pdf.setTextColor(0, 0, 0);
+          yPosition += 3;
+          pdf.setFillColor(37, 99, 235);
+          pdf.rect(margin, yPosition, 30, 0.5, 'F');
+          yPosition += 8;
+
+          const drawScoreBar = (label: string, score: number, maxScore: number) => {
+            checkPageBreak(14);
+            const percentage = Math.min(score / maxScore, 1);
+            const barColor =
+              percentage <= 0.25
+                ? [74, 222, 128]
+                : percentage <= 0.5
+                ? [250, 204, 21]
+                : percentage <= 0.75
+                ? [251, 146, 60]
+                : [248, 113, 113];
+            const levelText =
+              percentage <= 0.25
+                ? 'Low'
+                : percentage <= 0.5
+                ? 'Moderate'
+                : percentage <= 0.75
+                ? 'High'
+                : 'Critical';
+
+            pdf.setFontSize(9);
+            pdf.setFont('helvetica', 'bold');
+            pdf.text(label, margin, yPosition);
+            pdf.setFont('helvetica', 'normal');
+            pdf.text(`${score} / ${maxScore} (${levelText})`, margin + contentWidth * 0.7 + 4, yPosition);
+            yPosition += 4;
+
+            pdf.setFillColor(229, 231, 235);
+            pdf.roundedRect(margin, yPosition, contentWidth * 0.7, 4, 2, 2, 'F');
+            pdf.setFillColor(barColor[0], barColor[1], barColor[2]);
+            pdf.roundedRect(margin, yPosition, Math.max(contentWidth * 0.7 * percentage, 2), 4, 2, 2, 'F');
+            yPosition += 10;
+          };
+
+          drawScoreBar('Patient-Related (PaRTI)', computedScores.paRTI, 15);
+          drawScoreBar('Provider-Related (ProTI)', computedScores.proTI, 15);
+          drawScoreBar('Healthcare System (HcTI)', computedScores.hcTI, 10);
+
+          checkPageBreak(20);
+          const totalPercentage = Math.min(computedScores.total / 30, 1);
+          const overallLabel =
+            totalPercentage <= 0.17
+              ? 'Minimal'
+              : totalPercentage <= 0.4
+              ? 'Moderate'
+              : totalPercentage <= 0.67
+              ? 'Significant'
+              : 'Critical';
+          const overallColor =
+            totalPercentage <= 0.17
+              ? [74, 222, 128]
+              : totalPercentage <= 0.4
+              ? [250, 204, 21]
+              : totalPercentage <= 0.67
+              ? [251, 146, 60]
+              : [248, 113, 113];
+
+          pdf.setFillColor(245, 247, 255);
+          pdf.roundedRect(margin, yPosition - 2, contentWidth, 16, 3, 3, 'F');
+          pdf.setDrawColor(37, 99, 235);
+          pdf.setLineWidth(0.3);
+          pdf.roundedRect(margin, yPosition - 2, contentWidth, 16, 3, 3, 'S');
+
+          pdf.setFontSize(10);
+          pdf.setFont('helvetica', 'bold');
+          pdf.text('Overall Risk Level:', margin + 5, yPosition + 7);
+          pdf.setFillColor(overallColor[0], overallColor[1], overallColor[2]);
+          pdf.circle(margin + 46, yPosition + 5.5, 3, 'F');
+          pdf.setFontSize(12);
+          pdf.text(`${overallLabel} (${computedScores.total} / 30)`, margin + 52, yPosition + 7.5);
+
+          pdf.setDrawColor(0, 0, 0);
+          yPosition += 22;
+        }
       }
 
       // ─── Cumulative Wearable Step Activity Summary (only for linked member) ───
@@ -934,10 +1110,26 @@ export function ResultsDisplay({ results, formData, wearableSteps, showStartOver
           <CardDescription>Based on your responses, here is a summary of factors influencing your diabetes management and personalized recommendations.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* BMI Visual Section */}
+          {/* BMI & Therapeutic Inertia Scores Visual Section */}
           {visualData && (
             <div ref={visualsRef} className="space-y-6 p-4 rounded-xl bg-muted/30 border">
               <BMIScale bmi={visualData.bmi} bmiCategory={visualData.bmiCategory} />
+
+              {computedScores && (
+                <div className="border-t pt-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div className="space-y-4">
+                      <h4 className="font-semibold text-sm">Therapeutic Inertia Score Breakdown</h4>
+                      <ScoreGauge score={computedScores.paRTI} maxScore={15} label="Patient-Related (PaRTI)" />
+                      <ScoreGauge score={computedScores.proTI} maxScore={15} label="Provider-Related (ProTI)" />
+                      <ScoreGauge score={computedScores.hcTI} maxScore={10} label="Healthcare System (HcTI)" />
+                    </div>
+                    <div className="flex items-center justify-center">
+                      <RiskMeter totalScore={computedScores.total} />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -1199,6 +1391,7 @@ export function ResultsDisplay({ results, formData, wearableSteps, showStartOver
           followsDiet: formData.q2d_i_diet || "Not specified",
           physicalActivity: formData.q2d_ii_activities || "Not specified",
           lastBloodTest: formData.q2e_last_test,
+          scores: computedScores,
           summary: results.summary,
           recommendations: processedRecs,
         }}
